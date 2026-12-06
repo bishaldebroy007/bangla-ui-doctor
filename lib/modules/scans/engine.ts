@@ -1,7 +1,6 @@
 import type { AuditReport, LanguageMode } from "@/types/audit";
 import { getAuditReport } from "@/lib/mock-audit";
 import { isSyntheticDemoUrl } from "./ssrf";
-import { playwrightEngine } from "./playwright-engine";
 
 export interface ScanEngineInput {
   url: string;
@@ -40,6 +39,7 @@ export const defaultEngine: ScanEngine = {
     if (isSyntheticDemoUrl(input.url)) {
       return mockEngine.run(input);
     }
+    const { playwrightEngine } = await import("./playwright-engine");
     return playwrightEngine.run(input);
   },
 };

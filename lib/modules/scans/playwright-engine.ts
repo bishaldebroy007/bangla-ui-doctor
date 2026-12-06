@@ -1,7 +1,7 @@
 import "server-only";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, type Browser } from "playwright";
+import type { Browser, BrowserType } from "playwright-core";
 import type {
   AuditCategory,
   AuditFinding,
@@ -16,7 +16,6 @@ import type { ScanEngine, ScanEngineInput } from "./engine";
 import { assertSafePublicUrl } from "./ssrf";
 
 const SYSTEM_BROWSER_CANDIDATES = [
-  process.env.PLAYWRIGHT_EXECUTABLE_PATH,
   "/usr/bin/google-chrome-stable",
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
@@ -24,23 +23,69 @@ const SYSTEM_BROWSER_CANDIDATES = [
   "/usr/bin/brave-browser",
   "/usr/bin/brave",
   "/usr/bin/microsoft-edge",
-].filter((p): p is string => Boolean(p));
+];
 
-function resolveChromiumExecutable(): string | undefined {
+const LOCAL_LAUNCH_ARGS = [
+  "--no-sandbox",
+  "--disable-setuid-sandbox",
+  "--disable-dev-shm-usage",
+  "--disable-gpu",
+];
+
+function isServerlessRuntime(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.AWS_EXECUTION_ENV
+  );
+}
+
+function resolveLocalChromiumExecutable(chromium: BrowserType): string | undefined {
+  const explicitPath = process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  if (explicitPath && existsSync(/*turbopackIgnore: true*/ explicitPath)) {
+    return explicitPath;
+  }
+  if (isServerlessRuntime()) {
+    return undefined;
+  }
   try {
     const pwDefault = chromium.executablePath();
-    if (pwDefault && existsSync(pwDefault)) {
+    if (pwDefault && existsSync(/*turbopackIgnore: true*/ pwDefault)) {
       return pwDefault;
     }
   } catch {
     // Ignore and fall back to system browser detection
   }
   for (const candidate of SYSTEM_BROWSER_CANDIDATES) {
-    if (existsSync(candidate)) {
+    if (existsSync(/*turbopackIgnore: true*/ candidate)) {
       return candidate;
     }
   }
   return undefined;
+}
+
+async function launchChromiumBrowser(): Promise<Browser> {
+  const { chromium } = await import("playwright-core");
+  const localExecutable = resolveLocalChromiumExecutable(chromium);
+
+  if (localExecutable) {
+    return chromium.launch({
+      headless: true,
+      executablePath: localExecutable,
+      args: LOCAL_LAUNCH_ARGS,
+    });
+  }
+
+  const sparticuzChromium = (await import("@sparticuz/chromium")).default;
+  const serverlessExecutable = await sparticuzChromium.executablePath(
+    process.env.CHROMIUM_REMOTE_EXEC_PATH || undefined
+  );
+
+  return chromium.launch({
+    headless: true,
+    executablePath: serverlessExecutable,
+    args: sparticuzChromium.args,
+  });
 }
 
 let cachedAxeSource: string | null = null;
@@ -154,20 +199,10 @@ export const playwrightEngine: ScanEngine = {
         : ["unicode", "axe", "fonts", "viewports"]
     );
 
-    const executablePath = resolveChromiumExecutable();
     let browser: Browser | null = null;
 
     try {
-      browser = await chromium.launch({
-        headless: true,
-        executablePath,
-        args: [
-          "--no-sandbox",
-          "--disable-setuid-sandbox",
-          "--disable-dev-shm-usage",
-          "--disable-gpu",
-        ],
-      });
+      browser = await launchChromiumBrowser();
 
       const context = await browser.newContext({
         viewport: { width: 1440, height: 900 },

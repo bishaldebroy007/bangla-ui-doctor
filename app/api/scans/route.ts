@@ -3,6 +3,8 @@ import { createScanSchema } from "@/lib/modules/scans/schema";
 import { createScan, listScans } from "@/lib/modules/scans/service";
 import { SsrfValidationError } from "@/lib/modules/scans/ssrf";
 
+export const maxDuration = 60;
+
 export async function GET() {
   await connection();
   return NextResponse.json({ scans: await listScans() });

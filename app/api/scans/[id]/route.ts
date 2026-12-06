@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getScanWithReport } from "@/lib/modules/scans/service";
+import { getScanWithReport } from "@/lib/modules/scans/queries";
 
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
